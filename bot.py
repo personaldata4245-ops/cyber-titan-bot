@@ -1,4 +1,3 @@
-python
 import os
 import sqlite3
 from datetime import datetime, timedelta, timezone
@@ -6,14 +5,11 @@ from datetime import datetime, timedelta, timezone
 import discord
 from discord.ext import commands, tasks
 from discord import app_commands
-from dotenv import load_dotenv
 
 
 # =========================================================
 # CONFIG
 # =========================================================
-
-load_dotenv()
 
 TOKEN = os.getenv("DISCORD_TOKEN")
 GUILD_ID = os.getenv("GUILD_ID")
@@ -39,7 +35,7 @@ DATABASE = "tickets.db"
 if not TOKEN:
     raise RuntimeError(
         "DISCORD_TOKEN is missing. "
-        "Add DISCORD_TOKEN to your hosting environment or .env file."
+        "Add DISCORD_TOKEN to your hosting environment."
     )
 
 
@@ -48,8 +44,11 @@ if not TOKEN:
 # =========================================================
 
 intents = discord.Intents.default()
-intents.members = True
 
+
+# =========================================================
+# BOT
+# =========================================================
 
 bot = commands.Bot(
     command_prefix="!",
@@ -66,7 +65,6 @@ def database():
 
 
 def setup_database():
-
     db = database()
     cursor = db.cursor()
 
@@ -93,11 +91,11 @@ def setup_database():
 
 
 def save_ticket(guild_id, channel_id, owner_id):
-
     db = database()
     cursor = db.cursor()
 
     now = datetime.now(timezone.utc).isoformat()
+    today = datetime.now(timezone.utc).date().isoformat()
 
     cursor.execute("""
         INSERT INTO tickets
@@ -109,8 +107,6 @@ def save_ticket(guild_id, channel_id, owner_id):
         owner_id,
         now
     ))
-
-    today = datetime.now(timezone.utc).date().isoformat()
 
     cursor.execute("""
         INSERT INTO daily_tickets
@@ -127,7 +123,6 @@ def save_ticket(guild_id, channel_id, owner_id):
 
 
 def get_today_count(guild_id, user_id):
-
     today = datetime.now(timezone.utc).date().isoformat()
 
     db = database()
@@ -157,7 +152,6 @@ def get_today_count(guild_id, user_id):
 # =========================================================
 
 def is_staff(member: discord.Member):
-
     if member.guild_permissions.administrator:
         return True
 
@@ -168,7 +162,6 @@ def is_staff(member: discord.Member):
 
 
 def clean_name(name):
-
     name = name.lower().replace(" ", "-")
 
     name = "".join(
@@ -181,7 +174,6 @@ def clean_name(name):
 
 
 def get_staff_roles(guild):
-
     return [
         role
         for role in guild.roles
@@ -190,9 +182,7 @@ def get_staff_roles(guild):
 
 
 def find_existing_ticket(guild, user_id):
-
     for channel in guild.text_channels:
-
         if channel.topic == f"ticket-owner:{user_id}":
             return channel
 
@@ -206,9 +196,7 @@ def find_existing_ticket(guild, user_id):
 class CloseTicketView(discord.ui.View):
 
     def __init__(self):
-
         super().__init__(timeout=None)
-
 
     @discord.ui.button(
         label="Close Ticket",
@@ -225,28 +213,21 @@ class CloseTicketView(discord.ui.View):
         channel = interaction.channel
 
         if not isinstance(channel, discord.TextChannel):
-
             await interaction.response.send_message(
                 "❌ This is not a ticket channel.",
                 ephemeral=True
             )
-
             return
 
         owner_id = None
 
-        if channel.topic:
-
-            if channel.topic.startswith("ticket-owner:"):
-
-                try:
-
-                    owner_id = int(
-                        channel.topic.split(":", 1)[1]
-                    )
-
-                except ValueError:
-                    pass
+        if channel.topic and channel.topic.startswith("ticket-owner:"):
+            try:
+                owner_id = int(
+                    channel.topic.split(":", 1)[1]
+                )
+            except ValueError:
+                pass
 
         member = interaction.user
 
@@ -257,12 +238,10 @@ class CloseTicketView(discord.ui.View):
         )
 
         if not allowed:
-
             await interaction.response.send_message(
                 "❌ Only the ticket owner or staff can close this ticket.",
                 ephemeral=True
             )
-
             return
 
         await interaction.response.send_message(
@@ -270,9 +249,14 @@ class CloseTicketView(discord.ui.View):
             ephemeral=True
         )
 
-        await channel.delete(
-            reason=f"Ticket closed by {member}"
-        )
+        try:
+            await channel.delete(
+                reason=f"Ticket closed by {member}"
+            )
+        except discord.Forbidden:
+            print("Cannot delete ticket: Missing permissions.")
+        except discord.HTTPException as error:
+            print(f"Ticket delete error: {error}")
 
 
 # =========================================================
@@ -282,9 +266,7 @@ class CloseTicketView(discord.ui.View):
 class TicketView(discord.ui.View):
 
     def __init__(self):
-
         super().__init__(timeout=None)
-
 
     @discord.ui.select(
         custom_id="cyber_titan_ticket_select",
@@ -298,21 +280,18 @@ class TicketView(discord.ui.View):
                 emoji="💬",
                 description="Questions or general help"
             ),
-
             discord.SelectOption(
                 label="Project / Development",
                 value="project",
                 emoji="💻",
                 description="Software, website or development"
             ),
-
             discord.SelectOption(
                 label="Purchase / Order",
                 value="purchase",
                 emoji="💰",
                 description="Products or orders"
             ),
-
             discord.SelectOption(
                 label="Other",
                 value="other",
@@ -331,12 +310,10 @@ class TicketView(discord.ui.View):
         member = interaction.user
 
         if guild is None:
-
             await interaction.response.send_message(
                 "❌ This can only be used inside a server.",
                 ephemeral=True
             )
-
             return
 
         # -------------------------------------------------
@@ -349,12 +326,10 @@ class TicketView(discord.ui.View):
         )
 
         if existing:
-
             await interaction.response.send_message(
                 f"❌ You already have an open ticket: {existing.mention}",
                 ephemeral=True
             )
-
             return
 
         # -------------------------------------------------
@@ -369,7 +344,6 @@ class TicketView(discord.ui.View):
             )
 
             if count >= DAILY_TICKET_LIMIT:
-
                 await interaction.response.send_message(
                     "❌ You reached today's ticket limit.\n\n"
                     f"Normal members can create "
@@ -377,7 +351,6 @@ class TicketView(discord.ui.View):
                     "OWNER, ADMIN and DEVELOPER have unlimited tickets.",
                     ephemeral=True
                 )
-
                 return
 
         # -------------------------------------------------
@@ -390,21 +363,26 @@ class TicketView(discord.ui.View):
         )
 
         if category is None:
-
             try:
-
                 category = await guild.create_category(
                     TICKET_CATEGORY,
                     reason="Creating ticket category"
                 )
 
             except discord.Forbidden:
-
                 await interaction.response.send_message(
                     "❌ I need **Manage Channels** permission.",
                     ephemeral=True
                 )
+                return
 
+            except discord.HTTPException as error:
+                print(f"Category creation error: {error}")
+
+                await interaction.response.send_message(
+                    "❌ Could not create ticket category.",
+                    ephemeral=True
+                )
                 return
 
         # -------------------------------------------------
@@ -412,16 +390,13 @@ class TicketView(discord.ui.View):
         # -------------------------------------------------
 
         staff_roles = get_staff_roles(guild)
-
         bot_member = guild.me
 
         if bot_member is None:
-
             await interaction.response.send_message(
                 "❌ Bot member could not be found.",
                 ephemeral=True
             )
-
             return
 
         # -------------------------------------------------
@@ -429,7 +404,6 @@ class TicketView(discord.ui.View):
         # -------------------------------------------------
 
         overwrites = {
-
             guild.default_role:
                 discord.PermissionOverwrite(
                     view_channel=False
@@ -455,7 +429,6 @@ class TicketView(discord.ui.View):
         }
 
         for role in staff_roles:
-
             overwrites[role] = discord.PermissionOverwrite(
                 view_channel=True,
                 send_messages=True,
@@ -476,7 +449,6 @@ class TicketView(discord.ui.View):
         )
 
         try:
-
             channel = await guild.create_text_channel(
                 name=channel_name,
                 category=category,
@@ -486,13 +458,20 @@ class TicketView(discord.ui.View):
             )
 
         except discord.Forbidden:
-
             await interaction.response.send_message(
                 "❌ I cannot create the ticket channel.\n"
                 "Give me **Manage Channels** permission.",
                 ephemeral=True
             )
+            return
 
+        except discord.HTTPException as error:
+            print(f"Channel creation error: {error}")
+
+            await interaction.response.send_message(
+                "❌ Discord rejected the ticket channel creation.",
+                ephemeral=True
+            )
             return
 
         # -------------------------------------------------
@@ -562,11 +541,15 @@ class TicketView(discord.ui.View):
             for role in staff_roles
         )
 
-        await channel.send(
-            content=f"{member.mention} {staff_mentions}",
-            embed=embed,
-            view=CloseTicketView()
-        )
+        try:
+            await channel.send(
+                content=f"{member.mention} {staff_mentions}",
+                embed=embed,
+                view=CloseTicketView()
+            )
+
+        except discord.HTTPException as error:
+            print(f"Ticket message error: {error}")
 
         await interaction.response.send_message(
             f"✅ Ticket created: {channel.mention}",
@@ -600,7 +583,6 @@ async def ticket_cleaner():
             ):
 
                 try:
-
                     await channel.delete(
                         reason="Ticket older than 7 days"
                     )
@@ -610,14 +592,12 @@ async def ticket_cleaner():
                     )
 
                 except discord.Forbidden:
-
                     print(
                         f"Cannot delete {channel.name}: "
                         "Missing permissions."
                     )
 
                 except discord.HTTPException as error:
-
                     print(
                         f"Delete error: {error}"
                     )
@@ -625,7 +605,6 @@ async def ticket_cleaner():
 
 @ticket_cleaner.before_loop
 async def before_ticket_cleaner():
-
     await bot.wait_until_ready()
 
 
@@ -638,8 +617,11 @@ async def on_ready():
 
     setup_database()
 
-    bot.add_view(TicketView())
-    bot.add_view(CloseTicketView())
+    try:
+        bot.add_view(TicketView())
+        bot.add_view(CloseTicketView())
+    except Exception as error:
+        print(f"View registration error: {error}")
 
     if not ticket_cleaner.is_running():
         ticket_cleaner.start()
@@ -681,7 +663,7 @@ async def on_ready():
     print("=" * 50)
     print(f"Logged in as {bot.user}")
     print(f"Bot ID: {bot.user.id}")
-    print("CYBER TITAN is ONLINE")
+    print("CYBER TITAN IS ONLINE")
     print("=" * 50)
 
 
@@ -728,15 +710,40 @@ async def setup_ticket(
         text="CYBER TITAN • Client Support"
     )
 
-    await interaction.channel.send(
-        embed=embed,
-        view=TicketView()
-    )
+    if interaction.channel is None:
+        await interaction.response.send_message(
+            "❌ Cannot find this channel.",
+            ephemeral=True
+        )
+        return
 
-    await interaction.response.send_message(
-        "✅ Ticket panel created.",
-        ephemeral=True
-    )
+    try:
+
+        await interaction.channel.send(
+            embed=embed,
+            view=TicketView()
+        )
+
+        await interaction.response.send_message(
+            "✅ Ticket panel created.",
+            ephemeral=True
+        )
+
+    except discord.Forbidden:
+
+        await interaction.response.send_message(
+            "❌ I do not have permission to send messages here.",
+            ephemeral=True
+        )
+
+    except discord.HTTPException as error:
+
+        print(f"Setup panel error: {error}")
+
+        await interaction.response.send_message(
+            "❌ Could not create the ticket panel.",
+            ephemeral=True
+        )
 
 
 @setup_ticket.error
@@ -757,7 +764,9 @@ async def setup_ticket_error(
 
     else:
 
-        print(f"Setup error: {error}")
+        print(
+            f"Setup error: {error}"
+        )
 
         if not interaction.response.is_done():
 
@@ -776,4 +785,3 @@ setup_database()
 print("Starting CYBER TITAN...")
 
 bot.run(TOKEN)
-```
